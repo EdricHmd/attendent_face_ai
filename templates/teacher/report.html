@@ -1,0 +1,53 @@
+{% extends 'layout.html' %}
+{% block title %}Báo cáo điểm danh - Lớp {{ class_section_id }}{% endblock %}
+{% block breadcrumb_nav %}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('teacher.dashboard') }}">Trang chủ</a></li>
+        <li class="breadcrumb-item"><a href="{{ url_for('teacher.report_index') }}">Báo cáo</a></li>
+        <li class="breadcrumb-item active" aria-current="page">Lớp {{ class_section_id }}</li>
+    </ol>
+</nav>
+{% endblock %}
+{% block content %}
+<h3>Báo cáo điểm danh cho lớp {{ class_section_id }}</h3>
+<div class="mb-3">
+    <a class="btn btn-outline-secondary"
+        href="{{ url_for('teacher.report_csv', class_section_id=class_section_id) }}">Xuất CSV</a>
+</div>
+<table class="table table-bordered table-sm">
+    <thead>
+        <tr>
+            <th class="text-center">STT</th>
+            <th class="text-center">Họ tên</th>
+            {% for i in range(1, (course_total or sessions|length) + 1) %}
+            <th class="text-center">Buổi {{ i }}</th>
+            {% endfor %}
+            <th class="text-center">Đã điểm danh</th>
+            <th class="text-center">Tổng Vắng</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            <td class="text-center">{{ loop.index }}</td>
+            <td class="text-start">{{ row.name }}</td>
+            {% for i in range(0, (course_total or sessions|length)) %}
+            {% if i < row.present_list|length %} <td class="text-center">{{ 'có mặt' if row.present_list[i] else 'vắng'
+                }}</td>
+                {% else %}
+                <td class="text-center"></td>
+                {% endif %}
+                {% endfor %}
+                <td class="text-center">{{ row.present_count }}</td>
+                <td class="text-center">{{ row.absent_count }}</td>
+        </tr>
+        {% else %}
+        <tr>
+            <td colspan="{{ (course_total or sessions|length) + 4 }}" class="text-center text-muted">Không có sinh viên
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

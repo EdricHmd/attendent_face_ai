@@ -1,0 +1,29 @@
+{% extends 'layout.html' %}
+{% block title %}{{ 'Sửa' if student else 'Thêm' }} sinh viên{% endblock %}
+{% block content %}
+<h3>{{ 'Sửa' if student else 'Thêm' }} sinh viên</h3>
+<form method="post">
+  <div class="mb-3">
+    <label class="form-label" for="student_name">Họ tên</label>
+    <input id="student_name" class="form-control" name="name" required placeholder="Họ và tên"
+      value="{{ student.name if student else '' }}">
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="student_mssv">MSSV</label>
+    <input id="student_mssv" class="form-control" name="mssv" required placeholder="MSSV"
+      value="{{ student.mssv if student else '' }}">
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="class_admin_id">Lớp hành chính</label>
+    <select id="class_admin_id" class="form-select" name="class_admin_id">
+      <option value="">-- Chọn --</option>
+      {% for ca in class_admins %}
+      <option value="{{ ca.id }}" {% if student and student.class_admin_id==ca.id %}selected{% endif %}>{{ ca.name }}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="btn btn-primary">Lưu</button>
+  <a class="btn btn-secondary" href="{{ url_for('admin.students_list') }}">Hủy</a>
+</form>
+{% endblock %}

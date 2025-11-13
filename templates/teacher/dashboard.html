@@ -1,0 +1,45 @@
+{% extends 'layout.html' %}
+{% block title %}Teacher Dashboard{% endblock %}
+{% block breadcrumb_nav %}
+<nav aria-label="breadcrumb">
+  <ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="{{ url_for('teacher.dashboard') }}">Trang chủ</a></li>
+    <li class="breadcrumb-item active" aria-current="page">Giảng viên</li>
+  </ol>
+</nav>
+{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center mb-3">
+  <h3 class="mb-0">Lớp học phần của bạn</h3>
+  <div class="ms-auto text-muted">Tổng: <strong>{{ sections|length }}</strong> lớp</div>
+</div>
+<table class="table table-striped">
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>Tên lớp</th>
+      <th>Hành động</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for s in sections %}
+    <tr>
+      <td>{{ s.id }}</td>
+      <td>{{ s.name }}</td>
+      <td>
+        <a class="btn btn-sm btn-primary" href="{{ url_for('teacher.sessions_list', class_section_id=s.id) }}">Điểm
+          danh</a>
+        <a class="btn btn-sm btn-secondary"
+          href="{{ url_for('teacher.attendance_history', class_section_id=s.id) }}">Lịch sử</a>
+        <a class="btn btn-sm btn-outline-info" href="{{ url_for('teacher.class_students', class_section_id=s.id) }}">Xem
+          danh sách</a>
+      </td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="3">Không có lớp học phần</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends 'layout.html' %}
+{% block title %}Báo cáo điểm danh{% endblock %}
+{% block content %}
+<h3 class="mb-3">Báo cáo điểm danh</h3>
+
+<form class="row g-2 mb-3" method="get">
+  <div class="col-auto">
+    <select id="filter_class_section" class="form-select" name="class_section_id">
+      <option value="">-- Chọn lớp học phần --</option>
+      {% for s in sections %}
+      <option value="{{ s.id }}" {% if selected_section_id and s.id==selected_section_id|int %}selected{% endif %}>{{ s.name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="col-auto">
+    <button type="submit" class="btn btn-primary">Lọc</button>
+  </div>
+  {% if records %}
+  <div class="col-auto">
+    <a class="btn btn-success" href="{{ url_for('admin.report_attendance_export', class_section_id=selected_section_id) }}">Xuất CSV</a>
+  </div>
+  {% endif %}
+</form>
+
+{% if selected_section_id %}
+<h5 class="mb-3">Báo cáo: <strong>{{ selected_section.name if selected_section else ('Lớp ' ~ selected_section_id) }}</strong></h5>
+
+
+
+<table class="excel-table">
+  <thead>
+    <tr>
+      <th>STT</th>
+      <th>Họ tên</th>
+      <th>MSSV</th>
+      {% for i in range(1, course_total+1) %}
+      <th>Buổi {{ i }}</th>
+      {% endfor %}
+      <th>Đã điểm danh</th>
+      <th>Tổng vắng</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% if report_rows %}
+    {% for r in report_rows %}
+    <tr>
+      <td>{{ r.stt }}</td>
+      <td class="name">{{ r.name }}</td>
+      <td>{{ r.mssv }}</td>
+      {% for cell in r.cells %}
+      <td class="{% if cell == 'vắng' %}text-danger{% elif cell == 'có mặt' %}text-success{% endif %}">
+        {{ cell }}
+      </td>
+      {% endfor %}
+      <td>{{ r.present_count }}</td>
+      <td>{{ r.absent_count }}</td>
+    </tr>
+    {% endfor %}
+
+    <!-- Hàng thống kê -->
+    <tr class="sub-row">
+  <td colspan="2" rowspan="2" class=" stat-label align-middle">Thống kê</td>
+  <td class="highlight">vắng</td>
+  {% for s in session_totals %}
+  <td>{{ s.absent }}</td>
+  {% endfor %}
+  <td colspan="2"></td>
+</tr>
+<tr class="sub-row">
+  <td class="highlight">có mặt</td>
+  {% for s in session_totals %}
+  <td>{{ s.present }}</td>
+  {% endfor %}
+  <td colspan="2"></td>
+</tr>
+    {% else %}
+    <tr><td colspan="{{ 3 + course_total + 2 }}">Không có dữ liệu</td></tr>
+    {% endif %}
+  </tbody>
+</table>
+{% else %}
+<div class="alert alert-info">Vui lòng chọn một lớp học phần để xem báo cáo.</div>
+{% endif %}
+{% endblock %}

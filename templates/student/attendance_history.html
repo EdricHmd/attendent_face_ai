@@ -1,0 +1,57 @@
+{% extends 'layout.html' %}
+{% block title %}Lịch sử điểm danh của tôi{% endblock %}
+{% block content %}
+<h3>Lịch sử điểm danh</h3>
+
+<div class="mb-3">
+  <form method="get" class="d-flex gap-2 align-items-center">
+    <label for="class_section_id" class="form-label mb-0">Chọn lớp học phần:</label>
+    <select id="class_section_id" name="class_section_id" class="form-select" style="max-width:360px;">
+      <option value="">-- Chọn --</option>
+      {% for cs in class_sections %}
+      <option value="{{ cs.id }}" {% if selected_section and selected_section.id==cs.id %}selected{% endif %}>{{ cs.name
+        }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-primary" type="submit">Xem</button>
+  </form>
+</div>
+
+{% if selected_section %}
+<h5>Lịch sử điểm danh cho: <strong>{{ selected_section.name }}</strong></h5>
+<table class="table table-striped">
+  <thead>
+    <tr>
+      <th style="width:70px;">STT</th>
+      <th>Buổi</th>
+      <th>Ngày</th>
+      <th>Trạng thái</th>
+      <th>Thời gian</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for s in sessions %}
+    <tr>
+      <td>{{ s.index }}</td>
+      <td>Buổi {{ s.session_number }}</td>
+      <td>{{ s.session_date }}</td>
+      <td>{{ s.status }}</td>
+      <td>{{ s.time }}</td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="5">Chưa có buổi điểm danh nào cho lớp này.</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<div class="mt-2">
+  <strong>Thống kê:</strong>
+  <span class="ms-3">Điểm danh: <strong>{{ present_total }}</strong></span>
+  <span class="ms-3">Vắng: <strong>{{ absent_total }}</strong></span>
+</div>
+{% else %}
+<div class="alert alert-info">Vui lòng chọn một lớp học phần để xem lịch sử điểm danh.</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends 'layout.html' %}
+{% block title %}Điểm danh - Danh sách lớp{% endblock %}
+{% block breadcrumb_nav %}<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('teacher.dashboard') }}">Trang chủ</a></li>
+        <li class="breadcrumb-item active" aria-current="page">Điểm danh</li>
+    </ol>
+</nav>{% endblock %}
+{% block content %}
+<h3>Điểm danh - Danh sách lớp</h3>
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>#</th>
+            <th>Tên lớp</th>
+            <th>Hành động</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for s in sections %}
+        <tr>
+            <td>{{ s.id }}</td>
+            <td>{{ s.name }}</td>
+            <td>
+                <a class="btn btn-sm btn-primary"
+                    href="{{ url_for('teacher.sessions_list', class_section_id=s.id) }}">Bắt đầu điểm danh</a>
+            </td>
+        </tr>
+        {% else %}
+        <tr>
+            <td colspan="3" class="text-center text-muted">Không có lớp học phần</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

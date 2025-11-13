@@ -1,0 +1,32 @@
+{% extends 'layout.html' %}
+{% block title %}Lớp hành chính{% endblock %}
+{% block content %}
+<h3>Lớp hành chính</h3>
+<form class="row g-2 mb-3" action="{{ url_for('admin.class_admins_create') }}" method="post">
+  <div class="col-auto">
+    <label for="class_admin_name" class="visually-hidden">Tên lớp hành chính</label>
+    <input id="class_admin_name" class="form-control" name="name" placeholder="Tên lớp" required>
+  </div>
+  <div class="col-auto"><button type="submit" class="btn btn-primary">Thêm</button></div>
+</form>
+<table class="table table-striped">
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>Tên</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for ca in class_admins %}
+    <tr>
+      <td>{{ ca.id }}</td>
+      <td>{{ ca.name }}</td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="2">Chưa có</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

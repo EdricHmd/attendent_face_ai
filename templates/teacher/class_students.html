@@ -1,0 +1,38 @@
+{% extends 'layout.html' %}
+{% block title %}Danh sách sinh viên lớp {{ class_section_id }}{% endblock %}
+{% block breadcrumb_nav %}
+<nav aria-label="breadcrumb">
+    <ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="{{ url_for('teacher.dashboard') }}">Trang chủ</a></li>
+        <li class="breadcrumb-item"><a href="{{ url_for('teacher.dashboard') }}">Lớp học</a></li>
+        <li class="breadcrumb-item active" aria-current="page">Danh sách sinh viên</li>
+    </ol>
+</nav>
+{% endblock %}
+{% block content %}
+<h3>Danh sách sinh viên cho lớp {{ class_section_id }}</h3>
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th>STT</th>
+            <th>Họ tên</th>
+            <th>MSSV</th>
+            <th>Đã đăng ký khuôn mặt</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for s in students %}
+        <tr>
+            <td>{{ loop.index }}</td>
+            <td>{{ s.name }}</td>
+            <td>{{ s.mssv }}</td>
+            <td>{{ 'Đã đăng kí' if s.get_embedding() else 'Chưa đăng kí' }}</td>
+        </tr>
+        {% else %}
+        <tr>
+            <td colspan="4" class="text-center text-muted">Không có sinh viên</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

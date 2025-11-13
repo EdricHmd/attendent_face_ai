@@ -1,0 +1,89 @@
+{% extends 'layout.html' %}
+{% block title %}Lịch sử điểm danh{% endblock %}
+{% block content %}
+<h3 class="d-inline">Lịch sử điểm danh cho lớp {{ class_section_id }}</h3>
+{% if sessions is defined %}
+{# Show class size next to the page title (not inside the table) #}
+<span class="ms-3 text-muted">Sĩ số: {{ class_size if class_size is defined else '?' }}</span>
+<table class="table table-striped">
+  <thead>
+    <tr>
+      <th>Buổi</th>
+      <th>Ngày</th>
+      <th>Khung</th>
+      <th>Đã điểm danh</th>
+      <th>Vắng</th>
+      <th>Hành động</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for s in sessions %}
+    <tr>
+      <td>{{ s.session_number }}</td>
+      <td>{{ s.session_date }}</td>
+      <td>{{ s.time_bucket }}</td>
+      <td>{{ s.count }}</td>
+      <td>{{ s.absent if s.absent is defined else ( (class_size - s.count) if (class_size is defined and s.count is
+        defined) else '') }}</td>
+      <td><a class="btn btn-sm btn-primary"
+          href="{{ url_for('teacher.attendance_history', class_section_id=class_section_id) }}?session_id={{ s.id }}">Xem</a>
+      </td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="5" class="text-center text-muted">Chưa có buổi điểm danh nào</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% elif session is defined and rows is defined %}
+<h4>Buổi {{ session.session_number }} - {{ session.session_date }} ({{ session.time_bucket }})</h4>
+<div class="mb-3">
+  <strong>Sĩ số:</strong> {{ class_size if class_size is defined else '?' }} &nbsp;&nbsp;
+  <strong>Vắng:</strong> {{ absent_count if absent_count is defined else 0 }}
+</div>
+<table class="table table-striped">
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>Sinh viên</th>
+      <th>MSSV</th>
+      <th>Thời gian</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for r in rows %}
+    <tr>
+      <td>{{ r.student_id }}</td>
+      <td>{{ r.student_name }}</td>
+      <td>{{ r.student_mssv }}</td>
+      <td class="ts" data-ts="{{ r.start_ts.isoformat() if r.start_ts else '' }}">{% if r.start_ts %}{{ r.start_ts }}{%
+        else %}-{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="4" class="text-center text-muted">Không có sinh viên</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+  <script>
+    // Convert server timestamps to user's local time for display
+    (function () {
+      try {
+        document.querySelectorAll('td.ts').forEach(function (td) {
+          var iso = td.getAttribute('data-ts');
+          if (!iso) return;
+          var d = new Date(iso);
+          if (!isNaN(d.getTime())) {
+            // show date + time in locale format
+            td.textContent = d.toLocaleString();
+          }
+        });
+      } catch (e) { console.warn('timestamp localize failed', e); }
+    })();
+  </script>
+</table>
+{% else %}
+<div class="text-muted">Không có dữ liệu lịch sử</div>
+{% endif %}
+{% endblock %}
