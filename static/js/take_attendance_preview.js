@@ -15,13 +15,12 @@
     const btnStopSrv = document.getElementById('btnStopSrv');
     const btnStartBrowser = document.getElementById('btnStartBrowser');
     const btnStopBrowser = document.getElementById('btnStopBrowser');
-    const btnPauseBrowser = document.getElementById('btnPauseBrowser');
     // show model readiness in the preview card
     const previewStatus = document.getElementById('previewStatus');
     let stream = null;
     let browserInterval = null;
-    let autoCloseInterval = null;
-    let autoCloseTarget = null;
+    let countdownInterval = null;
+    const countdownEl = document.getElementById('sessionCountdown');
     // Persist seen students per session so navigation doesn't cause duplicate UI
     // entries or resends. Stored in sessionStorage under key `seen:{sessionId}`.
     function seenKey(sessionId) {
@@ -76,51 +75,15 @@
         }
     }
 
-    function clearAutoCloseCountdown() {
-        try {
-            if (autoCloseInterval) { clearInterval(autoCloseInterval); autoCloseInterval = null; }
-            autoCloseTarget = null;
-            const el = document.getElementById('autoCloseCountdown');
-            if (el) el.textContent = '';
-        } catch (e) { console.debug('clearAutoCloseCountdown failed', e); }
-    }
-
-    function startAutoCloseCountdown(isoString) {
-        try {
-            if (!isoString) return clearAutoCloseCountdown();
-            const target = new Date(isoString);
-            if (isNaN(target.getTime())) return clearAutoCloseCountdown();
-            autoCloseTarget = target;
-            const el = document.getElementById('autoCloseCountdown');
-            if (!el) return;
-            function tick() {
-                const now = new Date();
-                const diff = Math.max(0, Math.floor((target - now) / 1000));
-                const mins = Math.floor(diff / 60);
-                const secs = diff % 60;
-                el.textContent = diff > 0 ? `Tự đóng sau ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}` : 'Đang đóng tự động';
-                if (diff <= 0) {
-                    clearAutoCloseCountdown();
-                }
-            }
-            // start immediately
-            tick();
-            if (autoCloseInterval) clearInterval(autoCloseInterval);
-            autoCloseInterval = setInterval(tick, 1000);
-        } catch (e) { console.debug('startAutoCloseCountdown failed', e); }
-    }
-
     // helper to apply session flags to the UI (no start/end split)
     function applySessionFlagsToUI(session) {
         try {
-            const btnEnd = document.getElementById('btnEndSession');
             if (!session) {
-                if (btnEnd) btnEnd.disabled = true;
+                // clear countdown when no session
+                if (countdownEl) countdownEl.textContent = '';
+                stopCountdown();
                 return;
             }
-            // session_open indicates whether the session is active
-            const sessionOpen = !!session.session_open;
-            if (btnEnd) btnEnd.disabled = !sessionOpen;
         } catch (e) { console.debug('applySessionFlagsToUI failed', e); }
     }
 
@@ -153,8 +116,31 @@
                     if (hidTb && hidTb.value) tb = hidTb.value;
                 }
                 el.textContent = `Buổi: ${sn || '?'} · Khung: ${tb || '?'}`;
+                // countdown element is already in the HTML template, just update it
+                try {
+                    const existingCountdown = document.getElementById('sessionCountdown');
+                    if (existingCountdown) {
+                        existingCountdown.textContent = '';
+                    }
+                } catch (e) { console.debug('init countdown element failed', e); }
             }
             try { if (cfg && cfg.currentSession) applySessionFlagsToUI(cfg.currentSession); } catch (e) { console.debug('applySessionFlagsToUI failed during init', e); }
+            // if a session was preloaded, start countdown based on cfg.currentSession
+            try {
+                if (cfg && cfg.currentSession && cfg.currentSession.time_bucket && cfg.currentSession.session_open) {
+                    const sessDate = cfg.currentSession.session_date || null;
+                    const end = getBucketEnd(cfg.currentSession.time_bucket, sessDate);
+                    startCountdown(end);
+                }
+            } catch (e) { console.debug('init countdown failed', e); }
+
+            // Disable start button if session is already ended
+            try {
+                if (cfg && cfg.currentSession && !cfg.currentSession.session_open) {
+                    if (btnStartBrowser) btnStartBrowser.disabled = true;
+                    if (btnStart) btnStart.disabled = true;
+                }
+            } catch (e) { console.debug('disable buttons for ended session failed', e); }
         }
     } catch (e) { console.debug('init session failed', e); }
 
@@ -172,6 +158,169 @@
         if (btnStopBrowser) btnStopBrowser.disabled = true;
         try { saveSeen(seenThisSession, window.currentSessionId); } catch (e) { }
         seenThisSession = new Set();
+    }
+
+    function getBucketEnd(bucket, sessionDate) {
+        const d = sessionDate ? new Date(sessionDate + 'T00:00:00') : new Date();
+        const year = d.getFullYear(), month = d.getMonth(), day = d.getDate();
+        if (bucket === 'morning') {
+            return new Date(year, month, day, 12, 0, 0);
+        } else if (bucket === 'afternoon') {
+            return new Date(year, month, day, 17, 0, 0);
+        } else {
+            return new Date(year, month, day, 23, 59, 59);
+        }
+    }
+
+    function startCountdown(endDate) {
+        stopCountdown();
+        if (!endDate || !countdownEl) return;
+        function tick() {
+            const now = new Date();
+            const diff = endDate - now;
+            if (diff <= 0) {
+                stopCountdown();
+                
+                // Check if attendance session was started (has session_id)
+                if (!window.currentSessionId) {
+                    // No session started - delete the unused session and redirect
+                    if (countdownEl) countdownEl.textContent = 'Đang xóa buổi chưa sử dụng...';
+                    console.log('[AUTO-DELETE] Countdown ended but no session was started - deleting unused session');
+                    
+                    // Disable start button
+                    if (btnStartBrowser) btnStartBrowser.disabled = true;
+                    if (btnStart) btnStart.disabled = true;
+                    
+                    // Call API to delete unused session
+                    (async () => {
+                        try {
+                            const classId = (cfg && cfg.class_section_id) ? cfg.class_section_id : 
+                                           (document.getElementById('class_section_id')?.value || '');
+                            if (!classId) return;
+                            
+                            const deleteUrl = `/teacher/delete_unused_session/${classId}`;
+                            const res = await fetch(deleteUrl, { method: 'POST' });
+                            const data = await res.json();
+                            
+                            console.log('[AUTO-DELETE] Delete response:', data);
+                            
+                            if (data && data.ok) {
+                                if (countdownEl) countdownEl.textContent = 'Đã xóa buổi chưa sử dụng';
+                                // Redirect to sessions list after short delay
+                                setTimeout(() => {
+                                    if (cfg.urls && cfg.urls.sessionsList) {
+                                        window.location.href = cfg.urls.sessionsList;
+                                    }
+                                }, 1500);
+                            } else {
+                                if (countdownEl) countdownEl.textContent = 'Thời gian đã hết';
+                            }
+                        } catch (e) {
+                            console.warn('[AUTO-DELETE] Failed:', e);
+                            if (countdownEl) countdownEl.textContent = 'Thời gian điểm danh đã hết';
+                        }
+                    })();
+                    
+                    return; // Exit without calling attendance APIs
+                }
+                
+                // Session exists - proceed with auto-end
+                if (countdownEl) countdownEl.textContent = 'Đang tự động kết thúc...';
+                
+                // auto-end session on timeout - mimics manual "Kết thúc điểm danh" button
+                (async () => {
+                    if (!cfg.urls || !cfg.urls.stopAttendance) return;
+                    try {
+                        console.log('[AUTO-END] Countdown reached 0, stopping attendance...');
+                        
+                        // Stop camera and browser interval first
+                        if (browserInterval) { clearInterval(browserInterval); browserInterval = null; }
+                        if (stream) { 
+                            stream.getTracks().forEach(t => t.stop()); 
+                            stream = null; 
+                        }
+                        if (video) video.srcObject = null;
+                        if (octx) octx.clearRect(0, 0, overlay.width || 0, overlay.height || 0);
+                        
+                        // Disable buttons
+                        if (btnStartBrowser) btnStartBrowser.disabled = true;
+                        if (btnStopBrowser) btnStopBrowser.disabled = true;
+                        if (btnStart) btnStart.disabled = true;
+                        
+                        // Call stop attendance API
+                        const form = new FormData();
+                        const res = await fetch(cfg.urls.stopAttendance, { method: 'POST', body: form });
+                        const js = await res.json().catch(() => null);
+                        
+                        if (js && js.ok) {
+                            console.log('[AUTO-END] Stop attendance successful, finalizing...');
+                            
+                            // Save seen students
+                            try { saveSeen(seenThisSession, window.currentSessionId); } catch (e) { }
+                            
+                            // Update status
+                            if (previewStatus) {
+                                previewStatus.textContent = 'Đã kết thúc tự động';
+                                previewStatus.classList.remove('text-success');
+                                previewStatus.classList.add('text-muted');
+                            }
+                            
+                            // Finalize attendance (create absent records)
+                            if (cfg.urls && cfg.urls.finalizeAttendance && window.currentSessionId) {
+                                try {
+                                    const fd = new FormData();
+                                    fd.append('session_id', String(window.currentSessionId));
+                                    const f = await fetch(cfg.urls.finalizeAttendance, { method: 'POST', body: fd });
+                                    const fj = await f.json().catch(() => null);
+                                    console.log('[AUTO-END] Finalize response:', fj);
+                                    
+                                    // Clear session state
+                                    seenThisSession = new Set();
+                                    window.currentSessionId = null;
+                                    
+                                    // Redirect to sessions list
+                                    if (cfg.urls && cfg.urls.sessionsList) {
+                                        console.log('[AUTO-END] Redirecting to sessions list');
+                                        window.location.href = cfg.urls.sessionsList;
+                                        return;
+                                    } else if (cfg.urls && cfg.urls.attendanceHistory) {
+                                        console.log('[AUTO-END] Redirecting to attendance history');
+                                        window.location.href = cfg.urls.attendanceHistory;
+                                        return;
+                                    }
+                                } catch (e) { 
+                                    console.warn('[AUTO-END] Finalize failed', e); 
+                                }
+                            }
+                            
+                            // Fallback redirect
+                            if (cfg.urls && cfg.urls.sessionsList) {
+                                window.location.href = cfg.urls.sessionsList;
+                            }
+                        } else {
+                            console.error('[AUTO-END] Stop attendance failed:', js);
+                            if (countdownEl) countdownEl.textContent = 'Lỗi tự động kết thúc';
+                        }
+                    } catch (e) { 
+                        console.error('[AUTO-END] Failed:', e); 
+                        if (countdownEl) countdownEl.textContent = 'Lỗi tự động kết thúc';
+                    }
+                })();
+                return;
+            }
+            const s = Math.floor(diff / 1000) % 60;
+            const m = Math.floor(diff / (1000 * 60)) % 60;
+            const h = Math.floor(diff / (1000 * 60 * 60));
+            if (countdownEl) {
+                countdownEl.textContent = `Thời gian còn lại: ${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+            }
+        }
+        tick();
+        countdownInterval = setInterval(tick, 1000);
+    }
+
+    function stopCountdown() {
+        if (countdownInterval) { clearInterval(countdownInterval); countdownInterval = null; }
     }
 
     // Server-side attendance start/stop
@@ -233,11 +382,6 @@
             // debug
             try { console.debug('startAttendance response', data); } catch (e) { }
             if (data.ok && data.session_id) {
-                // show countdown if server returned auto_close_at, otherwise clear
-                try {
-                    if (data.auto_close_at) startAutoCloseCountdown(data.auto_close_at);
-                    else clearAutoCloseCountdown();
-                } catch (e) { clearAutoCloseCountdown(); }
                 // server accepted and returned a session_id — now start sending frames
                 if (previewStatus) { previewStatus.textContent = 'Đang chạy'; previewStatus.classList.remove('text-muted'); previewStatus.classList.add('text-success'); }
                 if (btnStopSrv) btnStopSrv.disabled = false;
@@ -294,6 +438,12 @@
                             finally { inflight = false; }
                         }, CAPTURE.intervalMs);
                     }
+                    // start countdown based on server-provided session_date/time_bucket
+                    try {
+                        const sessDate = (typeof data !== 'undefined' && data.session_date) ? data.session_date : null;
+                        const end = getBucketEnd((typeof data !== 'undefined' && data.time_bucket) ? data.time_bucket : null, sessDate);
+                        startCountdown(end);
+                    } catch (e) { console.debug('start countdown failed', e); }
                 } catch (e) { console.warn('failed to start browser capture after startAttendance', e); }
             } else {
                 alert('Không thể bật: ' + (data.error || 'Lỗi không xác định'));
@@ -311,6 +461,9 @@
             const js = await res.json();
             if (js && js.ok) {
                 if (previewStatus) { previewStatus.textContent = 'Đã dừng'; previewStatus.classList.remove('text-success'); previewStatus.classList.add('text-muted'); }
+                // stop countdown when server stopped the session
+                try { stopCountdown(); } catch (e) { }
+                try { if (btnStartBrowser) btnStartBrowser.textContent = 'Bắt đầu (webcam)'; } catch (e) { }
                 // server stop likely ended the session - update UI
                 applySessionFlagsToUI({ session_open: false, ended_at: new Date().toISOString() });
                 // stop any browser-side capture loop and clear current session so no more frames are sent
@@ -367,6 +520,8 @@
                 try { saveSeen(seenThisSession, window.currentSessionId); } catch (e) { }
                 window.currentSessionId = null;
                 seenThisSession = new Set();
+                try { stopCountdown(); } catch (e) { }
+                try { if (btnStartBrowser) btnStartBrowser.textContent = 'Bắt đầu (webcam)'; } catch (e) { }
                 // navigate to history after finalize
                 if (cfg.urls && cfg.urls.finalizeAttendance && window.currentSessionId) {
                     try {
@@ -473,7 +628,6 @@
             if (btnStop) { btnStop.classList.add('d-none'); btnStop.disabled = true; }
             if (btnStartBrowser) btnStartBrowser.disabled = true;
             if (btnStopBrowser) btnStopBrowser.disabled = false;
-            if (btnPauseBrowser) btnPauseBrowser.disabled = false;
             // use fixed capture size to reduce bandwidth & CPU
             canvas.width = CAPTURE.width; canvas.height = CAPTURE.height;
 
@@ -605,60 +759,90 @@
     });
 
     btnStopBrowser?.addEventListener('click', async () => {
-        // Stop local browser capture. Finalize and redirect to history.
-        if (browserInterval) { clearInterval(browserInterval); browserInterval = null; }
-        if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-        if (video) video.srcObject = null;
-        if (btnStart) btnStart.disabled = false;
-        // restore preview Stop button when not actively sending frames
-        if (btnStop) { btnStop.classList.remove('d-none'); btnStop.disabled = true; }
-        if (btnStartBrowser) btnStartBrowser.disabled = false; if (btnStopBrowser) btnStopBrowser.disabled = true;
-        try { saveSeen(seenThisSession, window.currentSessionId); } catch (e) { }
-        // finalize and redirect to history
-        seenThisSession = new Set();
-        // clear session UI state since browser realtime stopped locally
-        try { applySessionFlagsToUI(null); } catch (e) { }
-        if (cfg.urls && cfg.urls.finalizeAttendance && window.currentSessionId) {
-            try {
-                const fd = new FormData();
-                fd.append('session_id', String(window.currentSessionId));
-                const f = await fetch(cfg.urls.finalizeAttendance, { method: 'POST', body: fd });
-                const fj = await f.json();
-                if (fj && fj.ok && cfg.urls.attendanceHistory) {
-                    window.location.href = cfg.urls.attendanceHistory;
+        // Kết thúc điểm danh: dừng camera, đóng session và chuyển đến danh sách buổi
+        console.log('btnStopBrowser clicked, currentSessionId:', window.currentSessionId);
+        if (!confirm('Đóng buổi điểm danh này? Không thể tiếp tục điểm danh sau khi kết thúc.')) return;
+
+        // Disable all buttons immediately
+        if (btnStopBrowser) btnStopBrowser.disabled = true;
+        if (btnStartBrowser) btnStartBrowser.disabled = true;
+        if (btnStart) btnStart.disabled = true;
+
+        try {
+            // Stop camera
+            if (browserInterval) { clearInterval(browserInterval); browserInterval = null; }
+            if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+            if (video) video.srcObject = null;
+            if (octx) octx.clearRect(0, 0, overlay.width || 0, overlay.height || 0);
+
+            // End session on server
+            console.log('Calling stopAttendance API:', cfg.urls?.stopAttendance);
+            if (cfg.urls && cfg.urls.stopAttendance) {
+                const form = new FormData();
+                const res = await fetch(cfg.urls.stopAttendance, { method: 'POST', body: form });
+                console.log('stopAttendance response status:', res.status);
+                const js = await res.json();
+                console.log('stopAttendance response:', js);
+
+                if (js && js.ok) {
+                    // Save seen students
+                    try { saveSeen(seenThisSession, window.currentSessionId); } catch (e) { }
+
+                    // Clear UI state
+                    seenThisSession = new Set();
+                    try { stopCountdown(); } catch (e) { }
+
+                    // Update status
+                    if (previewStatus) {
+                        previewStatus.textContent = 'Đã kết thúc';
+                        previewStatus.classList.remove('text-success');
+                        previewStatus.classList.add('text-muted');
+                    }
+
+                    // Finalize and redirect to sessions list
+                    if (cfg.urls && cfg.urls.finalizeAttendance && window.currentSessionId) {
+                        try {
+                            const fd = new FormData();
+                            fd.append('session_id', String(window.currentSessionId));
+                            const f = await fetch(cfg.urls.finalizeAttendance, { method: 'POST', body: fd });
+                            const fj = await f.json();
+                            if (fj && fj.ok) {
+                                // Redirect to sessions list
+                                if (cfg.urls && cfg.urls.sessionsList) {
+                                    window.location.href = cfg.urls.sessionsList;
+                                    return;
+                                } else if (cfg.urls && cfg.urls.attendanceHistory) {
+                                    window.location.href = cfg.urls.attendanceHistory;
+                                    return;
+                                }
+                            }
+                        } catch (e) { console.warn('Finalize failed', e); }
+                    }
+
+                    // Fallback: redirect to sessions list anyway
+                    if (cfg.urls && cfg.urls.sessionsList) {
+                        window.location.href = cfg.urls.sessionsList;
+                        return;
+                    }
+                } else {
+                    // Error case: re-enable buttons
+                    alert('Không thể kết thúc: ' + (js && js.error ? js.error : 'Lỗi'));
+                    if (btnStopBrowser) btnStopBrowser.disabled = false;
+                    if (btnStart) btnStart.disabled = false;
+                    if (btnStartBrowser) btnStartBrowser.disabled = false;
                 }
-            } catch (e) { console.warn('Finalize failed', e); }
+            }
+        } catch (e) {
+            console.warn('Stop browser failed', e);
+            alert('Lỗi khi kết thúc: ' + e);
+            // Error case: re-enable buttons
+            if (btnStopBrowser) btnStopBrowser.disabled = false;
+            if (btnStart) btnStart.disabled = false;
+            if (btnStartBrowser) btnStartBrowser.disabled = false;
         }
     });
 
-    // Pause the current session on the server without finalizing
-    btnPauseBrowser?.addEventListener('click', async () => {
-        if (!cfg.urls || !cfg.urls.stopAttendance) return;
-        if (btnPauseBrowser) btnPauseBrowser.disabled = true;
-        try {
-            const form = new FormData();
-            form.append('pause', '1');
-            const res = await fetch(cfg.urls.stopAttendance, { method: 'POST', body: form });
-            const js = await res.json();
-            if (js && js.ok) {
-                if (previewStatus) { previewStatus.textContent = 'Đã tạm dừng'; previewStatus.classList.remove('text-success'); previewStatus.classList.add('text-muted'); }
-                try {
-                    if (browserInterval) { clearInterval(browserInterval); browserInterval = null; }
-                    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-                    if (video) video.srcObject = null;
-                } catch (e) { console.debug('failed to stop local capture after pause', e); }
-                try { saveSeen(seenThisSession, window.currentSessionId); } catch (e) { }
-                window.currentSessionId = null;
-                seenThisSession = new Set();
-                if (btnStartBrowser) btnStartBrowser.disabled = false;
-                // start countdown if server provided auto_close_at
-                try { if (js && js.auto_close_at) startAutoCloseCountdown(js.auto_close_at); } catch (e) { console.debug('starting countdown failed', e); }
-            } else {
-                alert('Không thể tạm dừng: ' + (js && js.error ? js.error : 'Lỗi'));
-            }
-        } catch (e) { console.warn('Pause server failed', e); }
-        finally { if (btnPauseBrowser) btnPauseBrowser.disabled = false; }
-    });
+
 
     // auto-start polling when script loads
     startPolling();

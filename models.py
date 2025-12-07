@@ -48,6 +48,8 @@ class Student(db.Model):
     name = db.Column(db.String(128), nullable=False)
     mssv = db.Column(db.String(32), unique=True, nullable=False)
     class_admin_id = db.Column(db.Integer, db.ForeignKey("class_admins.id"))
+    gender = db.Column(db.String(10))  # 'Nam', 'Nữ', 'Khác'
+    date_of_birth = db.Column(db.Date)
     embedding = db.Column(db.Text)
 
     user = db.relationship("User", back_populates="student")
@@ -82,6 +84,39 @@ class Teacher(db.Model):
     class_sections = db.relationship("ClassSection", back_populates="teacher")
 
 
+class Semester(db.Model):
+    __tablename__ = "semesters"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(50), nullable=False, unique=True)  # VD: "HK1 2024-2025"
+    semester_number = db.Column(db.Integer, nullable=False)  # 1, 2, 3
+    academic_year = db.Column(db.String(20), nullable=False)  # "2024-2025"
+    start_date = db.Column(db.Date, nullable=False)
+    end_date = db.Column(db.Date, nullable=False)
+    is_active = db.Column(db.Boolean, default=False)  # Học kỳ hiện tại
+
+    class_sections = db.relationship("ClassSection", back_populates="semester_obj")
+
+    def __repr__(self):
+        return f'<Semester {self.name}>'
+
+    @staticmethod
+    def get_current_semester():
+        """Lấy học kỳ hiện tại dựa trên ngày hoặc is_active flag"""
+        # Ưu tiên lấy học kỳ được đánh dấu active
+        semester = Semester.query.filter_by(is_active=True).first()
+        if semester:
+            return semester
+        # Nếu không có, tìm học kỳ chứa ngày hiện tại
+        from datetime import date
+        today = date.today()
+        semester = Semester.query.filter(
+            Semester.start_date <= today,
+            Semester.end_date >= today
+        ).first()
+        return semester
+
+
 class Course(db.Model):
     __tablename__ = "courses"
 
@@ -101,9 +136,11 @@ class ClassSection(db.Model):
     name = db.Column(db.String(128), nullable=False)
     course_id = db.Column(db.Integer, db.ForeignKey("courses.id"), nullable=False)
     teacher_id = db.Column(db.Integer, db.ForeignKey("teachers.id"), nullable=False)
+    semester_id = db.Column(db.Integer, db.ForeignKey("semesters.id"))
 
     course = db.relationship("Course", back_populates="class_sections")
     teacher = db.relationship("Teacher", back_populates="class_sections")
+    semester_obj = db.relationship("Semester", back_populates="class_sections")
     enrollments = db.relationship("Enrollment", back_populates="class_section", cascade="all, delete-orphan")
     attendances = db.relationship("Attendance", back_populates="class_section", cascade="all, delete-orphan")
 
@@ -151,8 +188,6 @@ class AttendanceSession(db.Model):
     time_bucket = db.Column(db.String(16), nullable=False)  # 'morning'|'afternoon'|'evening'
     started_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     ended_at = db.Column(db.DateTime, nullable=True)
-    # paused: when True session is paused (preserve records but temporarily stop capture)
-    paused = db.Column(db.Boolean, nullable=False, default=False)
     created_by = db.Column(db.Integer, nullable=True)  # optional teacher id
     # Note: this session represents a single attendance period. We do not
     # track separate "start"/"end" attendance flags anymore; use `ended_at`

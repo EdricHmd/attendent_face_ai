@@ -155,33 +155,42 @@
   justify-content: center;
   padding: 1rem;
 }
- .excel-table {
-    border-collapse: collapse;
-    width: 100%;
-    font-size: 14px;
-  }
-  .excel-table th, .excel-table td {
-    border: 1px solid #999;
-    padding: 6px 8px;
-    text-align: center;
-  }
-  .excel-table th {
-    background-color: #f1f1f1;
-    font-weight: bold;
-  }
-  .excel-table td.name {
-    text-align: left;
-  }
-  .excel-table .stat-label {
+.excel-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+.excel-table th,
+.excel-table td {
+  border: 1px solid #999;
+  padding: 6px 8px;
+  text-align: center;
+}
+.excel-table th {
+  background-color: #f1f1f1;
+  font-weight: bold;
+}
+.excel-table td.name {
+  text-align: left;
+}
+.excel-table .stat-label {
   font-weight: bold;
   text-align: center; /* căn giữa ngang */
   vertical-align: middle; /* căn giữa dọc */
   background-color: #f9f9f9;
 }
 
-  .excel-table .highlight {
-    font-weight: bold;
-  }
-  .excel-table .sub-row td {
-    background-color: #fafafa;
-  }
+.excel-table .highlight {
+  font-weight: bold;
+}
+.excel-table .sub-row td {
+  background-color: #fafafa;
+}
+
+/* Utility classes to replace inline styles in templates */
+.max-w-360 {
+  max-width: 360px !important;
+}
+.col-stt {
+  width: 70px !important;
+}

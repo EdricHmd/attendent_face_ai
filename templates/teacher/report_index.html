@@ -10,27 +10,64 @@
 {% endblock %}
 {% block content %}
 <h3>Báo cáo - Danh sách lớp</h3>
+
+{% if semesters %}
+<div class="card mb-3">
+  <div class="card-body">
+    <form method="get" class="row g-3 align-items-end">
+      <div class="col-md-6">
+        <label for="semester_id" class="form-label">Chọn học kỳ</label>
+        <select id="semester_id" name="semester_id" class="form-select" onchange="this.form.submit()">
+          <option value="">Tất cả học kỳ</option>
+          {% for sem in semesters %}
+          <option value="{{ sem.id }}" {% if selected_semester and selected_semester.id == sem.id %}selected{% endif %}>
+            {{ sem.name }}
+            {% if sem.is_active %}🔴{% endif %}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
 <table class="table table-striped">
     <thead>
         <tr>
-            <th>#</th>
+            <th>STT</th>
             <th>Tên lớp</th>
+            <th>Học kỳ</th>
             <th>Hành động</th>
         </tr>
     </thead>
     <tbody>
         {% for s in sections %}
         <tr>
-            <td>{{ s.id }}</td>
+            <td>{{ loop.index }}</td>
             <td>{{ s.name }}</td>
             <td>
-                <a class="btn btn-sm btn-primary" href="{{ url_for('teacher.report_view', class_section_id=s.id) }}">Báo
-                    cáo</a>
+              {% if s.semester_obj %}
+                {{ s.semester_obj.name }}
+              {% else %}
+                <span class="text-muted">Chưa gán</span>
+              {% endif %}
+            </td>
+            <td>
+                <a class="btn btn-sm btn-primary" href="{{ url_for('teacher.report_view', class_section_id=s.id) }}">
+                    <i class="fas fa-file-alt"></i> Báo cáo
+                </a>
             </td>
         </tr>
         {% else %}
         <tr>
-            <td colspan="3" class="text-center text-muted">Không có lớp học phần</td>
+            <td colspan="4" class="text-center text-muted">
+              {% if selected_semester %}
+                Không có lớp học phần nào trong học kỳ này
+              {% else %}
+                Không có lớp học phần
+              {% endif %}
+            </td>
         </tr>
         {% endfor %}
     </tbody>

@@ -43,24 +43,48 @@
 <div class="row g-3">
   <div class="col-12 col-lg-6">
     <div class="card h-100">
-      <div class="card-header">Lớp học phần của bạn</div>
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Lớp học phần của bạn</span>
+        {% if semesters %}
+        <div class="d-flex align-items-center gap-2">
+          <label for="semesterFilter" class="mb-0 text-muted small">Học kỳ:</label>
+          <select id="semesterFilter" class="form-select form-select-sm" style="width: auto;" onchange="window.location.href='{{ url_for('student.dashboard') }}?semester_id=' + this.value">
+            <option value="">Tất cả</option>
+            {% for sem in semesters %}
+            <option value="{{ sem.id }}" {% if sem.id == selected_semester_id %}selected{% endif %}>
+              {{ sem.name }}
+              {% if sem.is_active %}🔴{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+      </div>
       <div class="card-body p-0">
         <table class="table mb-0">
           <thead>
             <tr>
               <th>#</th>
               <th>Tên lớp</th>
+              <th>Học kỳ</th>
             </tr>
           </thead>
           <tbody>
             {% for s in sections %}
             <tr>
-              <td>{{ s.id }}</td>
+              <td>{{ loop.index }}</td>
               <td>{{ s.name }}</td>
+              <td>{{ s.semester_obj.name if s.semester_obj else '' }}</td>
             </tr>
             {% else %}
             <tr>
-              <td colspan="2" class="text-center text-muted">Chưa có lớp học phần</td>
+              <td colspan="3" class="text-center text-muted">
+                {% if selected_semester_id %}
+                Không có lớp học phần trong học kỳ này
+                {% else %}
+                Chưa có lớp học phần
+                {% endif %}
+              </td>
             </tr>
             {% endfor %}
           </tbody>

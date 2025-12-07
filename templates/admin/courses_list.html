@@ -8,7 +8,7 @@
 <table class="table table-striped">
   <thead>
     <tr>
-      <th>ID</th>
+      <th>STT</th>
       <th>Mã</th>
       <th>Tên</th>
       <th>Số buổi</th>
@@ -18,7 +18,7 @@
   <tbody>
     {% for c in courses %}
     <tr>
-      <td>{{ c.id }}</td>
+      <td>{{ loop.index }}</td>
       <td>{{ c.code }}</td>
       <td>{{ c.name }}</td>
       <td>{{ c.number_of_sessions }}</td>

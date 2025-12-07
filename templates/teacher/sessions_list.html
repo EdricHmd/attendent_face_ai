@@ -1,27 +1,33 @@
 {% extends 'layout.html' %}
-{% block title %}Buổi điểm danh{% endblock %}
+{% block title %}Buổi điểm danh - {{ class_section.name }}{% endblock %}
 {% block breadcrumb_nav %}
 <nav aria-label="breadcrumb">
     <ol class="breadcrumb">
         <li class="breadcrumb-item"><a href="{{ url_for('teacher.dashboard') }}">Trang chủ</a></li>
         <li class="breadcrumb-item"><a href="{{ url_for('teacher.attendance_index') }}">Điểm danh</a></li>
-        <li class="breadcrumb-item active" aria-current="page">Buổi điểm danh</li>
+        <li class="breadcrumb-item active" aria-current="page">{{ class_section.name }}</li>
+        {% if class_section.semester_obj %}
+        <li class="breadcrumb-item text-muted ms-auto">
+            <i class="fas fa-calendar-alt"></i> {{ class_section.semester_obj.name }}
+        </li>
+        {% endif %}
     </ol>
 </nav>
 {% endblock %}
 {% block content %}
-<div >
-    <h3 class="mb-0">Buổi điểm danh - Lớp {{ class_section_id }}
+<div>
+    <h3 class="mb-0">Buổi điểm danh - {{ class_section.name }}
         {% if sessions_count is defined and course_total is defined %}
         <span class="h3 text-muted ms-2">({{ sessions_count }} / {{ course_total }} Buổi)</span>
         {% endif %}
     </h3>
+    <p class="text-muted mb-3"><strong>Học phần:</strong> {{ class_section.course.name if class_section.course else 'N/A' }}</p>
 </div>
 <div class="mb-3">
     <!-- Navigate to the attendance UI and let that view create/start the session when requested -->
     {% if open_session %}
     <a class="btn btn-sm btn-outline-secondary"
-        href="{{ url_for('teacher.take_attendance', class_section_id=class_section_id) }}?session_id={{ open_session.id }}">Mở
+        href="{{ url_for('teacher.take_attendance', class_section_id=class_section.id) }}?session_id={{ open_session.id }}">Mở
         buổi đang chạy (Buổi {{ open_session.session_number }})</a>
     <button class="btn btn-sm btn-success" disabled title="Đã có buổi mở">Tạo buổi mới và bắt đầu điểm danh</button>
     {% else %}
@@ -30,12 +36,12 @@
         điểm danh</button>
     {% else %}
     <a class="btn btn-sm btn-success"
-        href="{{ url_for('teacher.take_attendance', class_section_id=class_section_id) }}?create_session=1">Tạo buổi mới
+        href="{{ url_for('teacher.take_attendance', class_section_id=class_section.id) }}?create_session=1">Tạo buổi mới
         và bắt đầu điểm danh</a>
     {% endif %}
     {% endif %}
     <a class="btn btn-sm btn-secondary"
-        href="{{ url_for('teacher.attendance_history', class_section_id=class_section_id) }}">Xem lịch sử toàn bộ</a>
+        href="{{ url_for('teacher.attendance_history', class_section_id=class_section.id) }}">Xem lịch sử toàn bộ</a>
 </div>
 <table class="table table-striped">
     <thead>
@@ -61,20 +67,15 @@
                 {% endif %}
             </td>
             <td>
-                {% if loop.first and not s.ended_at %}
-                <!-- newest and open session: allow entering attendance UI -->
+                {% if not s.ended_at %}
+                <!-- open session: show start attendance button -->
                 <a class="btn btn-sm btn-primary"
-                    href="{{ url_for('teacher.take_attendance', class_section_id=class_section_id) }}?session_id={{ s.id }}">Điểm
-                    danh</a>
-                <!-- show End Session button for open sessions -->
-                <form class="d-inline-block end-session-form" method="post"
-                    action="{{ url_for('teacher.stop_attendance', class_section_id=class_section_id) }}"
-                    data-session-id="{{ s.id }}">
-                    <button type="submit" class="btn btn-sm btn-danger">Kết thúc buổi</button>
-                </form>
+                    href="{{ url_for('teacher.take_attendance', class_section_id=class_section.id) }}?session_id={{ s.id }}">Bắt
+                    đầu điểm danh</a>
                 {% else %}
+                <!-- ended session: show history button -->
                 <a class="btn btn-sm btn-outline-secondary"
-                    href="{{ url_for('teacher.attendance_history', class_section_id=class_section_id) }}?session_id={{ s.id }}">Xem
+                    href="{{ url_for('teacher.attendance_history', class_section_id=class_section.id) }}?session_id={{ s.id }}">Xem
                     lịch sử</a>
                 {% endif %}
             </td>
@@ -86,32 +87,4 @@
         {% endfor %}
     </tbody>
 </table>
-<script>
-    // Attach handlers to end-session forms to POST via fetch and reload on success
-    document.addEventListener('DOMContentLoaded', function () {
-        const forms = document.querySelectorAll('.end-session-form');
-        forms.forEach(f => {
-            f.addEventListener('submit', async function (ev) {
-                ev.preventDefault();
-                const confirmed = confirm('Bạn có chắc muốn kết thúc buổi điểm danh này? Việc này sẽ đóng buổi và không thể tiếp tục điểm danh cho buổi đó.');
-                if (!confirmed) return;
-                try {
-                    const action = f.getAttribute('action');
-                    const formData = new FormData(f);
-                    const res = await fetch(action, { method: 'POST', body: formData });
-                    const js = await res.json().catch(() => null);
-                    if (res.ok && js && js.ok) {
-                        // reload page to reflect session closed
-                        window.location.reload();
-                    } else {
-                        alert('Không thể kết thúc buổi: ' + (js && js.error ? js.error : 'Lỗi server'));
-                    }
-                } catch (e) {
-                    console.error('End session failed', e);
-                    alert('Lỗi khi kết thúc buổi: ' + e);
-                }
-            });
-        });
-    });
-</script>
 {% endblock %}

@@ -251,7 +251,47 @@
             const upResp = await fetch(cfg.uploadUrl || '/student/upload_register', { method: 'POST', body: form });
             const result = await upResp.json();
             // debug: log upload_register response
-            try { console.debug && console.debug('upload_register response', result); } catch (e) { }
+            try { console.debug && console.debug('upload_register response', upResp.status, result); } catch (e) { }
+            
+            // Handle error responses (400, 500, etc.)
+            if (!upResp.ok) {
+                // Server returned error status
+                if (countdownEl) { countdownEl.classList.add('d-none'); }
+                if (srvStatus) {
+                    srvStatus.textContent = 'tải ảnh lên thất bại';
+                    srvStatus.classList.remove('text-muted', 'text-primary', 'text-success');
+                    srvStatus.classList.add('text-danger');
+                }
+                
+                const errorType = (result && result.status && result.status.error_type) || 'unknown_error';
+                const errorMessage = (result && result.status && result.status.message) || 'Đăng ký không thành công.';
+                let errorIcon = 'fa-exclamation-triangle';
+                let errorClass = 'alert-danger';
+                
+                if (errorType === 'duplicate_face') {
+                    errorIcon = 'fa-copy';
+                    errorClass = 'alert-danger';
+                } else if (errorType === 'no_face_detected') {
+                    errorIcon = 'fa-user-slash';
+                } else if (errorType === 'insufficient_frames') {
+                    errorIcon = 'fa-exclamation-circle';
+                    errorClass = 'alert-warning';
+                }
+                
+                srvResult.className = `alert ${errorClass}`;
+                srvResult.innerHTML = `<i class="fas ${errorIcon}"></i> ${errorMessage}`;
+                srvResult.classList.remove('d-none');
+                
+                if (result.flash && typeof result.flash === 'object') {
+                    renderServerFlash(result.flash.message, result.flash.category || 'danger');
+                }
+                
+                serverRunning = false;
+                try { if (btnStopSrv) { btnStopSrv.disabled = false; btnStopSrv.style.opacity = ''; btnStopSrv.style.pointerEvents = ''; } } catch (e) { }
+                resetPreviewOnly();
+                try { setStartSrvEnabled(false); } catch (e) { }
+                return;
+            }
             // hide countdown
             if (countdownEl) { countdownEl.classList.add('d-none'); }
             // reset srvStatus class back to neutral (remove any previous color classes)
@@ -267,7 +307,8 @@
                         srvStatus.classList.add('text-success');
                     }
                     // show success message under instructions
-                    srvResult.className = 'alert alert-success'; srvResult.textContent = 'Đăng ký khuôn mặt hoàn tất.';
+                    srvResult.className = 'alert alert-success'; 
+                    srvResult.innerHTML = '<i class="fas fa-check-circle"></i> ' + (st.message || 'Đăng ký khuôn mặt hoàn tất.');
                     // also render server-side flash payload if provided
                     if (result.flash && typeof result.flash === 'object') {
                         renderServerFlash(result.flash.message, result.flash.category || 'success');
@@ -279,7 +320,36 @@
                         srvStatus.classList.remove('text-muted', 'text-primary', 'text-success');
                         srvStatus.classList.add('text-danger');
                     }
-                    srvResult.className = 'alert alert-warning'; srvResult.textContent = (st.message || 'Đăng ký không thành công.');
+                    // Show detailed error message based on error type
+                    const errorType = st.error_type || 'unknown_error';
+                    let errorIcon = 'fa-exclamation-triangle';
+                    let errorClass = 'alert-warning';
+                    let errorMessage = st.message || 'Đăng ký không thành công.';
+                    
+                    // Map error types to specific icons and alert styles
+                    if (errorType === 'no_face_detected') {
+                        errorIcon = 'fa-user-slash';
+                        errorClass = 'alert-danger';
+                    } else if (errorType === 'camera_error') {
+                        errorIcon = 'fa-video-slash';
+                        errorClass = 'alert-danger';
+                    } else if (errorType === 'insufficient_frames') {
+                        errorIcon = 'fa-exclamation-circle';
+                        errorClass = 'alert-warning';
+                    } else if (errorType === 'duplicate_face') {
+                        errorIcon = 'fa-copy';
+                        errorClass = 'alert-danger';
+                    } else if (errorType === 'database_error') {
+                        errorIcon = 'fa-database';
+                        errorClass = 'alert-danger';
+                    } else if (errorType === 'system_error') {
+                        errorIcon = 'fa-server';
+                        errorClass = 'alert-danger';
+                    }
+                    
+                    srvResult.className = `alert ${errorClass}`;
+                    srvResult.innerHTML = `<i class="fas ${errorIcon}"></i> ${errorMessage}<br><small class="text-muted">Mã lỗi: ${errorType}</small>`;
+                    
                     if (result.flash && typeof result.flash === 'object') {
                         renderServerFlash(result.flash.message, result.flash.category || 'warning');
                     }
@@ -291,7 +361,10 @@
                     srvStatus.classList.remove('text-muted', 'text-primary', 'text-success');
                     srvStatus.classList.add('text-danger');
                 }
-                alert('Upload thất bại: ' + (result && result.error ? result.error : 'Không rõ'));
+                const errorMsg = (result && result.error ? result.error : 'Không rõ');
+                srvResult.className = 'alert alert-danger';
+                srvResult.innerHTML = '<i class="fas fa-times-circle"></i> Upload thất bại: ' + errorMsg;
+                srvResult.classList.remove('d-none');
             }
             // restore preview UI only; keep upload status/results visible for the user
             serverRunning = false;

@@ -14,6 +14,8 @@
                         href="{{ url_for('admin.courses_list') }}">Quản lý học phần</a>
                 <a class="nav-link {% if request.endpoint == 'admin.class_sections_list' %}active{% endif %}"
                         href="{{ url_for('admin.class_sections_list') }}">Quản lý lớp học phần</a>
+                <a class="nav-link {% if 'semesters' in request.endpoint %}active{% endif %}"
+                        href="{{ url_for('admin.semesters_list') }}">Quản lý học kỳ</a>
                 <a class="nav-link {% if 'report_attendance' in request.endpoint %}active{% endif %}"
                         href="{{ url_for('admin.report_attendance') }}">Báo cáo điểm danh</a>
         </nav>

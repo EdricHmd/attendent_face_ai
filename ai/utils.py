@@ -14,9 +14,10 @@ except Exception:
 
 try:
     import face_recognition
-except Exception:
+except Exception as e:
     face_recognition = None
-    logger.warning("face_recognition not available; get_face_encodings will return None")
+    logger.error(f"face_recognition import failed: {str(e)}")
+    logger.error("CRITICAL: face_recognition không khả dụng. Vui lòng di chuyển project sang thư mục không có ký tự đặc biệt (không dấu, không khoảng trắng).")
 
 
 def load_yolo_model(path: str):
@@ -39,6 +40,7 @@ def detect_faces_yolo(model, frame) -> List[Tuple[int, int, int, int]]:
 
 def get_face_encodings(face_image) -> Optional[List[float]]:
     if face_recognition is None:
+        logger.error("face_recognition module is not available - cannot extract face encodings")
         return None
     try:
         # face_image may come from OpenCV (BGR). Convert to RGB for face_recognition.

@@ -7,7 +7,7 @@ import time
 import json
 from datetime import datetime
 
-from models import Student, Enrollment, ClassSection, ClassAdmin, Attendance, AttendanceSession, BackgroundProcess, db
+from models import Student, Enrollment, ClassSection, ClassAdmin, Attendance, AttendanceSession, BackgroundProcess, Semester, db
 from config import Config
 import psutil
 import logging
@@ -33,12 +33,37 @@ def dashboard():
     student = Student.query.filter_by(user_id=current_user.id).first()
     class_admin = None
     sections = []
+    semesters = []
+    selected_semester_id = request.args.get('semester_id', type=int)
+    
     if student:
         class_admin = ClassAdmin.query.get(student.class_admin_id) if student.class_admin_id else None
         enrolls = Enrollment.query.filter_by(student_id=student.id).all()
         section_ids = [e.class_section_id for e in enrolls]
-        sections = ClassSection.query.filter(ClassSection.id.in_(section_ids)).all() if section_ids else []
-    return render_template("student/dashboard.html", student=student, class_admin=class_admin, sections=sections)
+        
+        if section_ids:
+            # Get all sections for this student
+            query = ClassSection.query.filter(ClassSection.id.in_(section_ids))
+            
+            # Filter by semester if selected
+            if selected_semester_id:
+                query = query.filter(ClassSection.semester_id == selected_semester_id)
+            
+            sections = query.all()
+            
+            # Get list of semesters using JOIN - hiệu quả hơn
+            semesters = db.session.query(Semester).join(
+                ClassSection, Semester.id == ClassSection.semester_id
+            ).filter(
+                ClassSection.id.in_(section_ids)
+            ).distinct().order_by(Semester.start_date.desc()).all()
+    
+    return render_template("student/dashboard.html", 
+                         student=student, 
+                         class_admin=class_admin, 
+                         sections=sections,
+                         semesters=semesters,
+                         selected_semester_id=selected_semester_id)
 
 
 @student_bp.route("/profile", methods=["GET", "POST"])
@@ -51,6 +76,20 @@ def profile():
             flash("Tên không được để trống", "danger")
             return redirect(url_for("student.profile"))
         student.name = name
+        
+        # Update gender
+        gender = request.form.get("gender", "").strip()
+        if gender:
+            student.gender = gender
+        
+        # Update date of birth
+        dob_str = request.form.get("date_of_birth", "").strip()
+        if dob_str:
+            try:
+                student.date_of_birth = datetime.strptime(dob_str, "%Y-%m-%d").date()
+            except ValueError:
+                flash("Định dạng ngày sinh không hợp lệ", "warning")
+        
         from models import db
         db.session.commit()
         flash("Đã cập nhật hồ sơ", "success")
@@ -265,31 +304,51 @@ def upload_register():
             continue
 
     # prepare status
-    status = {"ok": False, "student_id": student.id, "num_frames": len(embeddings), "saved": False, "message": ""}
+    status = {"ok": False, "student_id": student.id, "num_frames": len(embeddings), "saved": False, "message": "", "error_type": None}
     ts = datetime.now().strftime('%Y%m%d_%H%M%S')
 
     if not embeddings:
-        status['message'] = 'No face embeddings captured from uploaded images'
+        # Check if face_recognition module is available
+        try:
+            import face_recognition as fr_check
+            status['message'] = 'Không phát hiện khuôn mặt nào trong các ảnh đã tải lên'
+            status['error_type'] = 'no_face_detected'
+        except Exception:
+            status['message'] = 'Lỗi hệ thống: Module nhận diện khuôn mặt không khả dụng. Vui lòng liên hệ quản trị viên.'
+            status['error_type'] = 'system_error'
         try:
             os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
             with open(os.path.join(Config.UPLOAD_FOLDER, f"register_status_{student.id}_{ts}.json"), 'w', encoding='utf-8') as f:
-                json.dump(status, f)
+                json.dump(status, f, ensure_ascii=False, indent=2)
         except Exception:
             logger.exception('Failed to write status file')
         # also include a flash payload so AJAX clients can render messages immediately
         flash_msg = {'message': 'Không phát hiện khuôn mặt trong ảnh', 'category': 'warning'}
+        return jsonify({"ok": True, "status": status, 'flash': flash_msg})
+    
+    if len(embeddings) < 10:
+        status['message'] = f'Chỉ thu thập được {len(embeddings)} khung hình, cần tối thiểu 10'
+        status['error_type'] = 'insufficient_frames'
+        try:
+            os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
+            with open(os.path.join(Config.UPLOAD_FOLDER, f"register_status_{student.id}_{ts}.json"), 'w', encoding='utf-8') as f:
+                json.dump(status, f, ensure_ascii=False, indent=2)
+        except Exception:
+            logger.exception('Failed to write status file')
+        flash_msg = {'message': status['message'], 'category': 'warning'}
         return jsonify({"ok": True, "status": status, 'flash': flash_msg})
 
     # average embedding
     try:
         arr = np.array(embeddings, dtype=float)
         avg_embedding = arr.mean(axis=0).astype(float).tolist()
-    except Exception:
-        status['message'] = 'Failed to average embeddings'
+    except Exception as e:
+        status['message'] = f'Lỗi xử lý dữ liệu khuôn mặt: {str(e)}'
+        status['error_type'] = 'processing_error'
         try:
             os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
             with open(os.path.join(Config.UPLOAD_FOLDER, f"register_status_{student.id}_{ts}.json"), 'w', encoding='utf-8') as f:
-                json.dump(status, f)
+                json.dump(status, f, ensure_ascii=False, indent=2)
         except Exception:
             logger.exception('Failed to write status file')
         flash_msg = {'message': 'Lỗi xử lý ảnh', 'category': 'danger'}
@@ -302,26 +361,67 @@ def upload_register():
             from ai.face_attendance import euclidean_distance
             dup_owner_id = None
             best_dist = 1e9
+            all_distances = []  # Track all distances for debugging
+            
             for other in Student.query.all():
+                # Skip the current student being registered
+                if other.id == student.id:
+                    continue
                 vec = other.get_embedding()
                 if not vec:
                     continue
                 d = euclidean_distance(avg_embedding, vec)
+                all_distances.append((other.id, other.mssv, d))
                 if d < best_dist:
                     best_dist = d
                     dup_owner_id = other.id
-            if dup_owner_id is not None and dup_owner_id != student.id and best_dist <= 0.45:
-                status['message'] = f"Khuôn mặt đã được đăng ký cho sinh viên {dup_owner_id} (dist={best_dist:.3f})"
+            
+            # Log all distances for debugging
+            if all_distances:
+                logger.info("[UPLOAD] Duplicate check for student %s (MSSV: %s) - Distances to other students: %s", 
+                           student.id, student.mssv, all_distances)
+                logger.info("[UPLOAD] Best match: student_id=%s, distance=%.6f", dup_owner_id, best_dist)
+            else:
+                logger.info("[UPLOAD] No other students with embeddings to compare for student %s", student.id)
+            
+            # Using threshold of 0.25 - only block when faces are extremely similar
+            # (normalized euclidean distance < 0.25 indicates very high similarity)
+            if dup_owner_id is not None and best_dist < 0.25:
+                dup_student = Student.query.get(dup_owner_id)
+                dup_mssv = dup_student.mssv if dup_student else str(dup_owner_id)
+                logger.warning("[UPLOAD] Duplicate face detected for student %s: matches student %s with distance %.6f", 
+                              student.id, dup_owner_id, best_dist)
+                status['message'] = f"Khuôn mặt này đã được đăng ký cho sinh viên khác (MSSV: {dup_mssv}, độ tương đồng: {best_dist:.4f})"
+                status['error_type'] = 'duplicate_face'
                 status['ok'] = False
+                status['saved'] = False
+                status['duplicate_student_id'] = dup_owner_id
+                status['distance'] = best_dist
                 # write status file for client polling
                 try:
                     os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
                     with open(os.path.join(Config.UPLOAD_FOLDER, f"register_status_{student.id}_{ts}.json"), 'w', encoding='utf-8') as f:
-                        json.dump(status, f)
+                        json.dump(status, f, ensure_ascii=False, indent=2)
                 except Exception:
                     logger.exception('Failed to write duplicate status file')
+                
+                # Clean up debug frames before returning error
+                try:
+                    import glob
+                    pattern_frame = os.path.join(Config.UPLOAD_FOLDER, f"debug_frame_{student.id}_*")
+                    for p in glob.glob(pattern_frame):
+                        try:
+                            os.remove(p)
+                            logger.info('Removed debug frame after duplicate detection %s', p)
+                        except Exception:
+                            logger.exception('Failed to remove debug frame %s', p)
+                except Exception:
+                    logger.exception('Failed during duplicate cleanup')
+                
                 flash_msg = {'message': status['message'], 'category': 'danger'}
                 return jsonify({"ok": False, 'status': status, 'flash': flash_msg}), 400
+            else:
+                logger.info("[UPLOAD] No duplicate detected for student %s (best_dist=%.6f)", student.id, best_dist)
         except Exception:
             # if duplicate check fails for any reason, continue to save (best-effort)
             logger.exception('Duplicate-check failed; proceeding to save')
@@ -330,15 +430,16 @@ def upload_register():
         db.session.commit()
         status['saved'] = True
         status['ok'] = True
-        status['message'] = 'Registered successfully'
-    except Exception:
+        status['message'] = f'Đăng ký thành công với {len(embeddings)} khung hình'
+    except Exception as e:
         logger.exception('Failed to save embedding to DB')
-        status['message'] = 'DB save failed'
+        status['message'] = f'Lỗi lưu dữ liệu: {str(e)}'
+        status['error_type'] = 'database_error'
 
     try:
         os.makedirs(Config.UPLOAD_FOLDER, exist_ok=True)
         with open(os.path.join(Config.UPLOAD_FOLDER, f"register_status_{student.id}_{ts}.json"), 'w', encoding='utf-8') as f:
-            json.dump(status, f)
+            json.dump(status, f, ensure_ascii=False, indent=2)
     except Exception:
         logger.exception('Failed to write status file')
 
@@ -364,6 +465,7 @@ def upload_register():
         logger.exception('Failed during debug cleanup')
 
     # If not saved, also remove debug frames to avoid leaving uploaded images on disk
+    # Note: Embedding cũ trong DB vẫn được giữ lại khi upload thất bại
     try:
         if not status.get('saved'):
             import glob
@@ -391,20 +493,41 @@ def upload_register():
 @login_required
 def attendance_history():
     student = Student.query.filter_by(user_id=current_user.id).first()
-    # allow optional class_section filter (student can view history per class)
+    # allow optional semester and class_section filter
+    semester_id = request.args.get('semester_id', type=int)
     class_section_id = request.args.get('class_section_id', type=int)
+    
+    semesters = []
     class_sections = []
     sessions_data = []
     present_total = 0
     absent_total = 0
+    selected_semester = None
     selected_section = None
 
     if student:
-        # collect student's enrolled class sections for selector
+        # Get student's enrolled class sections
         enrolls = Enrollment.query.filter_by(student_id=student.id).all()
         section_ids = [e.class_section_id for e in enrolls]
+        
         if section_ids:
-            class_sections = ClassSection.query.filter(ClassSection.id.in_(section_ids)).all()
+            # Get list of semesters (học kỳ) from enrolled classes
+            semesters = db.session.query(Semester).join(
+                ClassSection, Semester.id == ClassSection.semester_id
+            ).filter(
+                ClassSection.id.in_(section_ids)
+            ).distinct().order_by(Semester.start_date.desc()).all()
+            
+            # If semester selected, get classes in that semester
+            if semester_id:
+                selected_semester = Semester.query.get(semester_id)
+                class_sections = ClassSection.query.filter(
+                    ClassSection.id.in_(section_ids),
+                    ClassSection.semester_id == semester_id
+                ).all()
+            # If no semester selected, show all classes
+            else:
+                class_sections = ClassSection.query.filter(ClassSection.id.in_(section_ids)).all()
 
         if class_section_id:
             # ensure student is enrolled in requested section
@@ -442,6 +565,8 @@ def attendance_history():
                     idx += 1
 
     return render_template("student/attendance_history.html",
+                           semesters=semesters,
+                           selected_semester=selected_semester,
                            class_sections=class_sections,
                            selected_section=selected_section,
                            sessions=sessions_data,
